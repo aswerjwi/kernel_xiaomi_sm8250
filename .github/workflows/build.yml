@@ -1,0 +1,116 @@
+name: build-lmi-419157-ksu
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "内核源码仓库 (owner/name)"
+        default: "UtsavBalar1231/kernel_xiaomi_sm8250"
+        required: true
+      kernel_ref:
+        description: "分支或 tag（必须 Makefile SUBLEVEL=157）"
+        default: "android13-clo"
+        required: true
+      defconfig:
+        description: "defconfig 路径"
+        default: "arch/arm64/configs/lmi_defconfig"
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: 拉取内核源码
+        run: |
+          git clone --depth=1 -b "${{ inputs.kernel_ref }}" https://github.com/${{ inputs.kernel_repo }}.git kernel
+          cd kernel
+          # 必须是 4.19.157，否则中止
+          SUB=$(grep -E '^SUBLEVEL =' Makefile | head -1 | awk '{print $3}')
+          PAT=$(grep -E '^PATCHLEVEL =' Makefile | head -1 | awk '{print $3}')
+          VER=$(grep -E '^VERSION =' Makefile | head -1 | awk '{print $3}')
+          echo "kernel = $VER.$PAT.$SUB"
+          [ "$VER.$PAT.$SUB" = "4.19.157" ] || { echo "::error::需要 4.19.157，当前是 $VER.$PAT.$SUB"; exit 1; }
+          ls -la ${{ inputs.defconfig }} || { echo "::error::defconfig 不存在: ${{ inputs.defconfig }}"; exit 1; }
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev python3 zip unzip cpio eatmydata
+
+      - name: 下载 Android clang (r416183b, 与 4.19.157 时代匹配)
+        run: |
+          mkdir -p tc && cd tc
+          curl -fLsS -o clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-12.0.0_r1/clang-r416183b.tar.gz"
+          tar xzf clang.tar.gz && ls -d bin/clang
+
+      - name: 打入 KernelSU 补丁
+        run: |
+          cd kernel
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
+          ls -la drivers/kernelsu KernelSU 2>/dev/null | head
+          # 打开 KSU 开关（4.19 非 GKI 需要 manual hook）
+          for cfg in "${{ inputs.defconfig }}" arch/arm64/configs/vendor/xiaomi/lmi_defconfig arch/arm64/configs/vendor/lmi_defconfig arch/arm64/configs/vendor/xiaomi/lmi.config arch/arm64/configs/vendor/xiaomi/magictime-common.config; do
+            [ -f "$cfg" ] && printf '\n# lmi 4.19.157 KernelSU\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\nCONFIG_KSU_KPROBES= n\n' >> "$cfg"
+          done
+          grep -rn "CONFIG_KSU" "${{ inputs.defconfig }}" | tail -5
+
+      - name: 编译内核
+        run: |
+          cd kernel
+          export ARCH=arm64 SUBARCH=arm64
+          export PATH="$(go env >/dev/null 2>&1 || true; echo $PWD/../tc/bin:$PATH)"
+          export CC=$(pwd)/../tc/bin/clang
+          export LD=$(pwd)/../tc/bin/ld.lld
+          export AR=$(pwd)/../tc/bin/llvm-ar
+          export NM=$(pwd)/../tc/bin/llvm-nm
+          export OBJCOPY=$(pwd)/../tc/bin/llvm-objcopy
+          export OBJDUMP=$(pwd)/../tc/bin/llvm-objdump
+          export STRIP=$(pwd)/../tc/bin/llvm-strip
+          make O=out ARCH=arm64 CC="$CC" LD="$LD" ${{ inputs.defconfig }}
+          # 强制关闭 LTO/CFI，避免 4.19 + 新 clang 的 CFI 冲突
+          sed -i 's/^CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/' out/.config || true
+          sed -i 's/^CONFIG_THINLTO=y/# CONFIG_THINLTO is not set/' out/.config || true
+          sed -i 's/^CONFIG_CFI_CLANG=y/# CONFIG_CFI_CLANG is not set/' out/.config || true
+          sed -i 's/^CONFIG_SHADOW_CALL_STACK=y/# CONFIG_SHADOW_CALL_STACK is not set/' out/.config || true
+          echo "=== 关键配置 ==="
+          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|LTO_CLANG|CFI_CLANG|LOCALVERSION)' out/.config || true
+          make O=out ARCH=arm64 CC="$CC" LD="$LD" -j2 2>&1 | tail -40
+          ls -la out/arch/arm64/boot/Image
+          strings out/arch/arm64/boot/Image | grep -m1 'Linux version'
+          strings out/arch/arm64/boot/Image | grep -m1 -i kernelsu || true
+
+      - name: 打包 AnyKernel3 (lmi/lmipro)
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
+          cd ak3
+          rm -rf .git*
+          cat > anykernel.sh <<'EOF'
+          # AnyKernel3 - lmi 4.19.157 + KernelSU
+          properties() { '
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=lmi
+          device.name2=lmipro
+          supported.versions=
+          supported.patchlevels=
+          '; }
+          block=/dev/block/by-name/boot;
+          is_slot_device=0;
+          ramdisk_compression=auto;
+          . tools/ak3-core.sh;
+          split_boot;
+          flash_boot;
+          EOF
+          cp ../kernel/out/arch/arm64/boot/Image ./Image
+          zip -r9 ../lmi-4.19.157-ksu-ak3.zip . -x '*.git*' >/dev/null
+          cd .. && ls -la lmi-4.19.157-ksu-ak3.zip
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: lmi-4.19.157-ksu-ak3
+          path: lmi-4.19.157-ksu-ak3.zip
