@@ -46,13 +46,13 @@ jobs:
       - name: 打入 KernelSU 补丁
         run: |
           cd kernel
-          git clone --depth=1 https://github.com/tiann/KernelSU.git KernelSU
-          sed -i '/MODULE_IMPORT_NS/d' KernelSU/kernel/core/init.c
+          git clone --depth=1 -b v0.9.5 https://github.com/tiann/KernelSU.git KernelSU
+          # KernelSU v0.9.5 内置 4.14+ 兼容层（kernel_compat），适配 4.19
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           ls -la drivers/kernelsu | head -3
-          for c in CONFIG_KSU CONFIG_KPROBES CONFIG_EXT4_FS; do grep -q "^$c=y" "${{ inputs.defconfig }}" || echo "$c=y" >> "${{ inputs.defconfig }}"; done
+          for c in CONFIG_KSU CONFIG_KPROBES CONFIG_EXT4_FS CONFIG_OVERLAY_FS; do grep -q "^$c=y" "${{ inputs.defconfig }}" || echo "$c=y" >> "${{ inputs.defconfig }}"; done
           tail -8 "${{ inputs.defconfig }}"
 
       - name: 编译内核
@@ -79,7 +79,7 @@ jobs:
           echo "=== 关键配置 ==="
           grep -E '^CONFIG_(KSU|KPROBES|EXT4_FS|LTO_CLANG|CFI_CLANG|LOCALVERSION)' out/.config || true
           grep -q '^CONFIG_KSU=y' out/.config || { echo "::error::CONFIG_KSU 未生效（KPROBES/EXT4_FS 依赖缺失）"; exit 1; }
-          make O=out ARCH=arm64 CC="$CC" LD="$LD" -j$(nproc) > build.log 2>&1 || { echo "::error::编译失败，错误如下"; grep -nE '(: error:|Error [0-9]|No such file|undefined reference)' build.log | head -80; echo "=== 末尾 ==="; tail -20 build.log; exit 1; }
+          make O=out ARCH=arm64 CC="$CC" LD="$LD" -j$(nproc) > build.log 2>&1 || { echo "::error::编译失败，错误如下"; grep -nE '(: (fatal )?error:|Error [0-9]|undefined reference)' build.log | head -100; echo "=== 末尾 ==="; tail -20 build.log; exit 1; }
           ls -la out/arch/arm64/boot/Image
           strings out/arch/arm64/boot/Image | grep -m1 'Linux version'
           strings out/arch/arm64/boot/Image | grep -m1 -i kernelsu || true
