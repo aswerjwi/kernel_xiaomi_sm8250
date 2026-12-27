@@ -51,8 +51,8 @@ jobs:
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           ls -la drivers/kernelsu | head -3
-          grep -q '^CONFIG_KSU=y' "${{ inputs.defconfig }}" || printf '\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\n' >> "${{ inputs.defconfig }}"
-          tail -5 "${{ inputs.defconfig }}"
+          for c in CONFIG_KSU CONFIG_KPROBES CONFIG_EXT4_FS; do grep -q "^$c=y" "${{ inputs.defconfig }}" || echo "$c=y" >> "${{ inputs.defconfig }}"; done
+          tail -8 "${{ inputs.defconfig }}"
 
       - name: 编译内核
         run: |
@@ -76,7 +76,8 @@ jobs:
           sed -i 's/^CONFIG_SHADOW_CALL_STACK=y/# CONFIG_SHADOW_CALL_STACK is not set/' out/.config || true
           make O=out ARCH=arm64 CC="$CC" LD="$LD" olddefconfig
           echo "=== 关键配置 ==="
-          grep -E '^CONFIG_(KSU|KSU_MANUAL_HOOK|LTO_CLANG|CFI_CLANG|LOCALVERSION)' out/.config || true
+          grep -E '^CONFIG_(KSU|KPROBES|EXT4_FS|LTO_CLANG|CFI_CLANG|LOCALVERSION)' out/.config || true
+          grep -q '^CONFIG_KSU=y' out/.config || { echo "::error::CONFIG_KSU 未生效（KPROBES/EXT4_FS 依赖缺失）"; exit 1; }
           make O=out ARCH=arm64 CC="$CC" LD="$LD" -j2 2>&1 | tail -40
           ls -la out/arch/arm64/boot/Image
           strings out/arch/arm64/boot/Image | grep -m1 'Linux version'
@@ -112,7 +113,4 @@ jobs:
           cd .. && ls -la lmi-4.19.157-ksu-ak3.zip
 
       - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: lmi-4.19.157-ksu-ak3
-          path: lmi-4.19.157-ksu-ak3.zip
+        uses
