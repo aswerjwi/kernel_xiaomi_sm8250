@@ -35,7 +35,7 @@ jobs:
       - name: 安装依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev python3 zip unzip cpio
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev python3 zip unzip cpio gcc-aarch64-linux-gnu
 
       - name: 下载 Android clang (r416183b, 与 4.19.157 时代匹配)
         run: |
@@ -58,6 +58,8 @@ jobs:
         run: |
           cd kernel
           export ARCH=arm64 SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CLANG_TRIPLE=aarch64-linux-gnu-
           export PATH="$PWD/../tc/bin:$PATH"
           export CC="$PWD/../tc/bin/clang"
           export LD="$PWD/../tc/bin/ld.lld"
