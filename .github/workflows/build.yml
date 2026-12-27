@@ -113,4 +113,7 @@ jobs:
           cd .. && ls -la lmi-4.19.157-ksu-ak3.zip
 
       - name: 上传产物
-        uses
+        uses: actions/upload-artifact@v4
+        with:
+          name: lmi-4.19.157-ksu-ak3
+          path: lmi-4.19.157-ksu-ak3.zip
