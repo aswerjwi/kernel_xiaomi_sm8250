@@ -49,6 +49,23 @@ jobs:
           git clone --depth=1 -b v2.0.0 https://github.com/tiann/KernelSU.git KernelSU
           # KernelSU v2.0.0 仍保留 4.x 兼容层；4.19 无 MODULE_IMPORT_NS，删掉该行
           sed -i '/MODULE_IMPORT_NS/d' KernelSU/kernel/ksu.c
+          # 4.19 的 fsnotify_ops 没有 handle_inode_event，pkg_observer 换成空实现（不影响 root）
+          cat > KernelSU/kernel/pkg_observer.c <<'EOF'
+          // SPDX-License-Identifier: GPL-2.0
+          #include <linux/kernel.h>
+          #include <linux/version.h>
+          #include "klog.h"
+
+          int ksu_observer_init(void)
+          {
+              pr_info("pkg_observer: disabled on this kernel\n");
+              return 0;
+          }
+
+          void ksu_observer_exit(void)
+          {
+          }
+          EOF
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
