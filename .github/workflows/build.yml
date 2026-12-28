@@ -46,51 +46,8 @@ jobs:
       - name: 打入 KernelSU 补丁
         run: |
           cd kernel
-          git clone --depth=1 -b v2.0.0 https://github.com/tiann/KernelSU.git KernelSU
-          # KernelSU v2.0.0 仍保留 4.x 兼容层；4.19 无 MODULE_IMPORT_NS，删掉该行
-          sed -i '/MODULE_IMPORT_NS/d' KernelSU/kernel/ksu.c
-          # 4.19 的 fsnotify_ops 没有 handle_inode_event，pkg_observer 换成空实现（不影响 root）
-          cat > KernelSU/kernel/pkg_observer.c <<'EOF'
-          // SPDX-License-Identifier: GPL-2.0
-          #include <linux/kernel.h>
-          #include <linux/version.h>
-          #include "klog.h"
-
-          int ksu_observer_init(void)
-          {
-              pr_info("pkg_observer: disabled on this kernel\n");
-              return 0;
-          }
-
-          void ksu_observer_exit(void)
-          {
-          }
-          EOF
-          # v2.0.0 用了 5.9+ 的接口，按 4.19 适配
-          python3 - <<'PY'
-          p = 'KernelSU/kernel/core_hook.c'
-          s = open(p).read()
-          s = s.replace("    atomic_set(&current->seccomp.filter_count, 0);",
-                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    atomic_set(&current->seccomp.filter_count, 0);\n#endif")
-          s = s.replace("    int err = task_work_add(current, &tw->cb, TWA_RESUME);",
-                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    int err = task_work_add(current, &tw->cb, TWA_RESUME);\n#else\n    int err = task_work_add(current, &tw->cb, true);\n#endif")
-          s = s.replace("    int err = path_umount(path, flags);",
-                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    int err = path_umount(path, flags);\n#else\n    int err = -ENOSYS;\n#endif")
-          open(p, 'w').write(s)
-          print('patched 5.9 guards:', s.count('KERNEL_VERSION(5, 9, 0)'))
-          p2 = 'KernelSU/kernel/kernel_compat.c'
-          s2 = open(p2).read()
-          i = s2.index('struct action_cache {')
-          s2 = s2[:i] + '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n' + s2[i:] + '\n#else\nvoid ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr) { }\nvoid ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr) { }\n#endif\n'
-          open(p2, 'w').write(s2)
-          print('patched seccomp cache compat')
-          p3 = 'KernelSU/kernel/Makefile'
-          s3 = open(p3).read()
-          if 'KSU_COMPAT_HAS_CURRENT_SID' not in s3:
-              s3 += '\nccflags-y += -DKSU_COMPAT_HAS_CURRENT_SID\n'
-              open(p3, 'w').write(s3)
-          print('patched selinux compat define')
-          PY
+          git clone --depth=1 -b v0.9.5 https://github.com/tiann/KernelSU.git KernelSU
+          # KernelSU v0.9.5 内置 4.14+ 兼容层（kernel_compat），适配 4.19
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -153,11 +110,11 @@ jobs:
           flash_boot;
           EOF
           cp ../kernel/out/arch/arm64/boot/Image ./Image
-          zip -r9 ../lmi-4.19.157-ksu2-ak3.zip . -x '*.git*' >/dev/null
-          cd .. && ls -la lmi-4.19.157-ksu2-ak3.zip
+          zip -r9 ../lmi-4.19.157-ksu-ak3.zip . -x '*.git*' >/dev/null
+          cd .. && ls -la lmi-4.19.157-ksu-ak3.zip
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: lmi-4.19.157-ksu2-ak3
-          path: lmi-4.19.157-ksu2-ak3.zip
+          name: lmi-4.19.157-ksu-ak3
+          path: lmi-4.19.157-ksu-ak3.zip
