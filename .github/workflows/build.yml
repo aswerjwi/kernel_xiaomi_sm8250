@@ -46,8 +46,9 @@ jobs:
       - name: 打入 KernelSU 补丁
         run: |
           cd kernel
-          git clone --depth=1 -b v0.9.5 https://github.com/tiann/KernelSU.git KernelSU
-          # KernelSU v0.9.5 内置 4.14+ 兼容层（kernel_compat），适配 4.19
+          git clone --depth=1 -b v2.0.0 https://github.com/tiann/KernelSU.git KernelSU
+          # KernelSU v2.0.0 仍保留 4.x 兼容层；4.19 无 MODULE_IMPORT_NS，删掉该行
+          sed -i '/MODULE_IMPORT_NS/d' KernelSU/kernel/ksu.c
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -110,11 +111,11 @@ jobs:
           flash_boot;
           EOF
           cp ../kernel/out/arch/arm64/boot/Image ./Image
-          zip -r9 ../lmi-4.19.157-ksu-ak3.zip . -x '*.git*' >/dev/null
-          cd .. && ls -la lmi-4.19.157-ksu-ak3.zip
+          zip -r9 ../lmi-4.19.157-ksu2-ak3.zip . -x '*.git*' >/dev/null
+          cd .. && ls -la lmi-4.19.157-ksu2-ak3.zip
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: lmi-4.19.157-ksu-ak3
-          path: lmi-4.19.157-ksu-ak3.zip
+          name: lmi-4.19.157-ksu2-ak3
+          path: lmi-4.19.157-ksu2-ak3.zip
