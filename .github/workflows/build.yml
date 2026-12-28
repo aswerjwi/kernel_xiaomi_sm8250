@@ -78,6 +78,12 @@ jobs:
                         "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    int err = path_umount(path, flags);\n#else\n    int err = -ENOSYS;\n#endif")
           open(p, 'w').write(s)
           print('patched 5.9 guards:', s.count('KERNEL_VERSION(5, 9, 0)'))
+          p2 = 'KernelSU/kernel/kernel_compat.c'
+          s2 = open(p2).read()
+          i = s2.index('struct action_cache {')
+          s2 = s2[:i] + '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n' + s2[i:] + '\n#else\nvoid ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr) { }\nvoid ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr) { }\n#endif\n'
+          open(p2, 'w').write(s2)
+          print('patched seccomp cache compat')
           PY
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
