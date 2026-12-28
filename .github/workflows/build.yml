@@ -84,6 +84,12 @@ jobs:
           s2 = s2[:i] + '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n' + s2[i:] + '\n#else\nvoid ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr) { }\nvoid ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr) { }\n#endif\n'
           open(p2, 'w').write(s2)
           print('patched seccomp cache compat')
+          p3 = 'KernelSU/kernel/Makefile'
+          s3 = open(p3).read()
+          if 'KSU_COMPAT_HAS_CURRENT_SID' not in s3:
+              s3 += '\nccflags-y += -DKSU_COMPAT_HAS_CURRENT_SID\n'
+              open(p3, 'w').write(s3)
+          print('patched selinux compat define')
           PY
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
