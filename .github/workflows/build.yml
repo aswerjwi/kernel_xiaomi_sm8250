@@ -66,6 +66,19 @@ jobs:
           {
           }
           EOF
+          # v2.0.0 用了 5.9+ 的接口，按 4.19 适配
+          python3 - <<'PY'
+          p = 'KernelSU/kernel/core_hook.c'
+          s = open(p).read()
+          s = s.replace("    atomic_set(&current->seccomp.filter_count, 0);",
+                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    atomic_set(&current->seccomp.filter_count, 0);\n#endif")
+          s = s.replace("    int err = task_work_add(current, &tw->cb, TWA_RESUME);",
+                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    int err = task_work_add(current, &tw->cb, TWA_RESUME);\n#else\n    int err = task_work_add(current, &tw->cb, true);\n#endif")
+          s = s.replace("    int err = path_umount(path, flags);",
+                        "#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)\n    int err = path_umount(path, flags);\n#else\n    int err = -ENOSYS;\n#endif")
+          open(p, 'w').write(s)
+          print('patched 5.9 guards:', s.count('KERNEL_VERSION(5, 9, 0)'))
+          PY
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
