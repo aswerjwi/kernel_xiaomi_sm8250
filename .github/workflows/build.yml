@@ -101,10 +101,11 @@ jobs:
           device.name2=lmipro
           supported.versions=
           supported.patchlevels=
+          supported.vendorpatchlevels=
           '; }
-          block=/dev/block/by-name/boot;
-          is_slot_device=0;
-          ramdisk_compression=auto;
+          BLOCK=boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
           . tools/ak3-core.sh;
           split_boot;
           flash_boot;
